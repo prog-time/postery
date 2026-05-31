@@ -129,7 +129,7 @@
                     <label class="form-label">Теги</label>
                     {# Скрытый input — реальное значение формы #}
                     <input type="hidden" name="tags" id="tags-value"
-                           value="{{ post.tags if post else (form.tags if form else '') }}">
+                           value="{{ (post.tags or '') if post else (form.tags if form else '') }}">
                     {# Визуальный тег-инпут #}
                     <div class="tag-input-wrap" id="tag-wrap">
                         <input id="tag-input" type="text" placeholder="Добавьте тег и нажмите Enter">
