@@ -1,0 +1,192 @@
+name: CI
+
+on: [push, pull_request]
+
+jobs:
+
+  # ── BLOCKING: smoke ──────────────────────────────────────────────────────────
+  smoke:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Install dependencies
+        run: pip install -r requirements.txt
+
+      - name: Smoke — import main
+        env:
+          SECRET_KEY: ci-test-key-not-secret
+        run: |
+          mkdir -p data
+          python -c "import main"
+
+  # ── BLOCKING: pytest ─────────────────────────────────────────────────────────
+  pytest:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Install dependencies
+        run: pip install -r requirements.txt
+
+      - name: Run pytest
+        env:
+          SECRET_KEY: ci-test-key-not-secret
+          DATABASE_URL: sqlite+aiosqlite:///data/test.db
+        run: |
+          mkdir -p data
+          pytest
+
+  # ── BLOCKING: gitleaks ───────────────────────────────────────────────────────
+  gitleaks:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Install gitleaks
+        run: |
+          GITLEAKS_VERSION="8.18.4"
+          BASE="https://github.com/gitleaks/gitleaks/releases/download"
+          FILE="gitleaks_${GITLEAKS_VERSION}_linux_x64.tar.gz"
+          curl -sSfL "${BASE}/v${GITLEAKS_VERSION}/${FILE}" \
+            | tar -xz -C /usr/local/bin gitleaks
+
+      - name: Run gitleaks
+        run: |
+          set -euo pipefail
+          gitleaks detect --source . --no-banner --redact
+
+  # ── non-blocking (continue-on-error): ruff ──────────────────────────────────
+  # TODO: remove continue-on-error after lint cleanup (47 existing violations)
+  ruff:
+    runs-on: ubuntu-latest
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Ruff
+        run: pip install ruff
+
+      - name: Run Ruff
+        run: ruff check .
+
+  # ── non-blocking (continue-on-error): mypy ──────────────────────────────────
+  # TODO: remove continue-on-error and add --strict after type annotations are added
+  mypy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Install mypy and dependencies
+        run: pip install mypy -r requirements.txt
+
+      - name: Run mypy
+        env:
+          SECRET_KEY: ci-test-key-not-secret
+        run: mypy app
+
+  # ── non-blocking (continue-on-error): pip-audit ──────────────────────────────
+  # TODO: remove continue-on-error after CVE triage in requirements.txt
+  pip-audit:
+    runs-on: ubuntu-latest
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Install pip-audit
+        run: pip install pip-audit==2.7.3
+
+      - name: Run pip-audit
+        run: |
+          set -euo pipefail
+          pip-audit --strict -r requirements.txt
+          echo "pip-audit passed"
+
+  # ── non-blocking (continue-on-error): shellcheck ─────────────────────────────
+  shellcheck:
+    runs-on: ubuntu-latest
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install ShellCheck
+        run: sudo apt-get update && sudo apt-get install -y shellcheck
+
+      - name: Run ShellCheck on shell scripts
+        run: |
+          set -euo pipefail
+          ERROR_FOUND=0
+          for file in start.sh create_superadmin.sh; do
+            if [[ ! -f "$file" ]]; then
+              echo "$file not found. Skipping."
+              continue
+            fi
+            echo "Checking $file..."
+            shellcheck --severity=warning "$file" || ERROR_FOUND=1
+          done
+          if [[ $ERROR_FOUND -eq 0 ]]; then
+            echo "All shell scripts passed ShellCheck!"
+          else
+            echo "ShellCheck found issues!"
+            exit 1
+          fi
+
+  # ── non-blocking (continue-on-error): hadolint ───────────────────────────────
+  hadolint:
+    runs-on: ubuntu-latest
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Hadolint
+        run: |
+          sudo wget -O /usr/local/bin/hadolint \
+            https://github.com/hadolint/hadolint/releases/latest/download/hadolint-Linux-x86_64
+          sudo chmod +x /usr/local/bin/hadolint
+
+      - name: Run Hadolint on Dockerfiles
+        run: |
+          DOCKERFILES=("Dockerfile" "docker/node/Dockerfile")
+          IGNORE_RULES="DL3008|DL3015"
+          ERROR_FOUND=0
+          for FILE in "${DOCKERFILES[@]}"; do
+            if [[ ! -f "$FILE" ]]; then
+              echo "$FILE not found. Skipping."
+              continue
+            fi
+            echo "Checking $FILE..."
+            output=$(hadolint "$FILE" 2>&1 | grep -vE "$IGNORE_RULES" || true)
+            if [[ -n "$output" ]]; then
+              echo "Issues found in $FILE:"
+              echo "$output"
+              ERROR_FOUND=1
+            else
+              echo "$FILE passed Hadolint!"
+            fi
+          done
+          if [[ $ERROR_FOUND -eq 0 ]]; then
+            echo "All Dockerfiles passed Hadolint!"
+          else
+            exit 1
+          fi
