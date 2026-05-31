@@ -1,0 +1,6 @@
+[tool.ruff]
+line-length = 100
+select = ["E", "F", "W"]
+
+[tool.mypy]
+ignore_missing_imports = true

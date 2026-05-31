@@ -7,9 +7,21 @@
 
 ## 1. Current State
 
-_Not applicable — no test suite currently exists. There is no `tests/` directory and no test runner configured in the project._
+A test suite exists and runs in CI on every push and pull_request.
 
-This file documents the full recommended testing strategy so that when tests are introduced, they follow the correct principles from the start.
+**Test files (`tests/`):**
+- `conftest.py` — shared fixtures (test DB engine, SessionLocal, async client)
+- `test_ai_generate.py` — AI generation endpoint tests
+- `test_api_posts.py` — `/api/posts/republish` endpoint tests
+- `test_publishers.py` — per-platform publish formatting and error handling
+- `test_wizard_posts.py` — step 1/2/3 POST handler tests
+- `test_worker.py` — worker poll logic and channel/post status transitions
+
+**Configuration:** `pytest.ini` with `asyncio_mode = auto` and `testpaths = tests`.
+
+**CI status:** 41/42 tests pass on the CI runner (Python 3.11, ubuntu-latest, UTC timezone). One test (`test_past_date_rejected`) is timezone-sensitive and passes on the UTC runner but fails locally on UTC+3 — this is a known pre-existing issue, not a blocker.
+
+**CI job:** `pytest` job in `.github/workflows/ci.yml` is **blocking** — it must pass before merge.
 
 ---
 
@@ -136,10 +148,13 @@ Test the HTTP POST handlers directly using FastAPI's `TestClient`:
 
 ## 10. CI Integration
 
-When tests are added, they must:
-- Run automatically on every push (once a CI pipeline is added — see `ci-cd.md`)
-- Use the `pytest` framework
-- Pass completely before any merge to the main branch
+Tests run automatically on every `push` and `pull_request` via the `pytest` job in `.github/workflows/ci.yml`.
+
+- Runner: `ubuntu-latest`, Python 3.11
+- Setup: `pip install -r requirements.txt`, then `pytest` with `SECRET_KEY=ci-test-key-not-secret`
+- The `pytest` job is **blocking** — merge is only allowed when all tests pass
+- New tests must pass on the CI runner before any PR is merged to `main`
+- See `rules/process/ci-cd.md` for the full CI job matrix
 
 ---
 

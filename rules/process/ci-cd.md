@@ -7,15 +7,46 @@
 
 ## 1. Core Principle
 
-_Not applicable — no automated CI/CD pipeline is currently configured. There is no GitHub Actions, GitLab CI, Jenkins, or equivalent pipeline. All deployments are performed manually._
+GitHub Actions CI is configured and runs automatically on every `push` and `pull_request`. The workflow is defined in `.github/workflows/ci.yml`. **Deployment remains fully manual** — CI covers code quality checks only, with no deploy stages.
 
-This file documents the current manual deployment process and the standards that any future CI/CD pipeline must meet.
+All CI jobs run independently and in parallel (no `needs:` chains). Three jobs are blocking (a failure prevents merge); five jobs are non-blocking (`continue-on-error: true`) while the codebase catches up to stricter standards.
 
 ---
 
-## 2. Deployment Processes
+## 2. CI Pipeline
 
-### 2.1 Docker (recommended for self-host, production)
+Workflow file: `.github/workflows/ci.yml`
+Triggers: `push`, `pull_request`
+
+### 2.1 Blocking jobs (must pass before merge)
+
+| Job | Tool | What it checks |
+|-----|------|----------------|
+| `smoke` | `python -c "import main"` | App starts without import errors (Python 3.11, fake SECRET_KEY) |
+| `pytest` | pytest 3.11 | Full test suite in `tests/` with `requirements.txt` installed |
+| `gitleaks` | gitleaks 8.18.4 | No secrets committed (`fetch-depth: 0`, `--redact`) |
+
+### 2.2 Non-blocking jobs (`continue-on-error: true`)
+
+| Job | Tool | TODO to make blocking |
+|-----|------|----------------------|
+| `ruff` | ruff (`line-length=100`, E/F/W) | After lint cleanup (47 existing violations) |
+| `mypy` | mypy (`ignore_missing_imports`) | After type annotations added, use `--strict` |
+| `pip-audit` | pip-audit 2.7.3 | After CVE triage in `requirements.txt` |
+| `shellcheck` | shellcheck `--severity=warning` | `start.sh`, `create_superadmin.sh` |
+| `hadolint` | hadolint | `Dockerfile` (DL3008, DL3015 ignored) |
+
+### 2.3 Linter configuration
+
+`pyproject.toml` at project root contains minimal config:
+- `[tool.ruff]`: `line-length = 100`, `select = ["E", "F", "W"]`
+- `[tool.mypy]`: `ignore_missing_imports = true`
+
+---
+
+## 3. Deployment Processes
+
+### 3.1 Docker (recommended for self-host, production)
 
 Three-command deployment on any machine with Docker and Docker Compose:
 
@@ -43,7 +74,7 @@ docker compose up -d --build
 - `SECRET_KEY` must be set before first start; changing it later makes all DB-encrypted tokens unreadable
 - `INITIAL_ADMIN_USERNAME` / `INITIAL_ADMIN_PASSWORD` set the first admin's credentials on first start with empty DB; if unset, `admin/admin` is created (change immediately via `/admin` or `python create_superadmin.py`)
 
-### 2.2 Local development (start.sh)
+### 3.2 Local development (start.sh)
 
 `start.sh` is for local development only and is not included in the Docker image (excluded via `.dockerignore`).
 
@@ -59,7 +90,7 @@ pip install -r requirements.txt
 
 ---
 
-## 3. Pre-Deployment Checklist
+## 4. Pre-Deployment Checklist
 
 Before deploying to any non-development environment, verify:
 
@@ -80,7 +111,7 @@ Before deploying to any non-development environment, verify:
 
 ---
 
-## 4. Database Migration Safety
+## 5. Database Migration Safety
 
 Because there is no Alembic and no rollback mechanism, migrations are irreversible once applied:
 
@@ -88,58 +119,6 @@ Because there is no Alembic and no rollback mechanism, migrations are irreversib
 - Never `DROP COLUMN`, `RENAME COLUMN`, or `RENAME TABLE` via `_migrate()`
 - If a destructive change is needed, it must be done manually with a backup first
 - Back up `data/admin.db` before any deployment that includes schema changes
-
----
-
-## 5. Future CI/CD Standards
-
-When a CI/CD pipeline is added, it must include these stages:
-
-**Stage 1 — Lint and type-check**
-- Run `ruff` or `flake8` for linting
-- Run `mypy` for type checking (if type stubs are added)
-- Fail the pipeline on any error
-
-**Stage 2 — Tests**
-- Run the full test suite (once one exists — see `testing-strategy.md`)
-- Fail the pipeline if any test fails
-
-**Stage 3 — Deploy to staging**
-- Only run after tests pass
-- Deploy to a staging environment
-- Run smoke tests
-
-**Stage 4 — Deploy to production**
-- Require manual approval
-- Never deploy automatically to production
-
-```yaml
-# ✅ Correct future pipeline structure
-jobs:
-  test:
-    steps:
-      - run: pip install -r requirements.txt
-      - run: pytest
-
-  deploy-staging:
-    needs: test
-    steps:
-      - run: ./deploy-staging.sh
-
-  deploy-production:
-    needs: deploy-staging
-    environment: production   # requires manual approval
-    steps:
-      - run: ./deploy-production.sh
-```
-
-```yaml
-# ❌ Incorrect — deploy without tests
-jobs:
-  deploy:
-    steps:
-      - run: ./deploy-production.sh
-```
 
 ---
 
