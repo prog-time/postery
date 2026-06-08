@@ -97,7 +97,20 @@
                     <table class="table table-vcenter mb-0">
                         <thead>
                             <tr>
-                                <th style="width:40px;" class="text-muted">ID</th>
+                                {%- set id_next_sort = "id_asc" if sort == "id_desc" else "id_desc" -%}
+                                {%- set id_sort_icon = "↓" if sort == "id_desc" else ("↑" if sort == "id_asc" else "") -%}
+                                {%- set id_sort_params = "" -%}
+                                {%- if per_page != 20  %}{%- set id_sort_params = id_sort_params ~ "&per_page=" ~ per_page -%}{% endif %}
+                                {%- if search         %}{%- set id_sort_params = id_sort_params ~ "&q=" ~ search          -%}{% endif %}
+                                {%- if filter_source  %}{%- set id_sort_params = id_sort_params ~ "&source=" ~ filter_source -%}{% endif %}
+                                {%- if filter_status  %}{%- set id_sort_params = id_sort_params ~ "&status=" ~ filter_status -%}{% endif %}
+                                <th style="width:40px;">
+                                    <a href="{{ list_url }}?sort={{ id_next_sort }}{{ id_sort_params }}"
+                                       class="text-muted text-decoration-none sort-th-link{% if sort in ('id_asc','id_desc') %} sort-th-link--active{% endif %}"
+                                       title="Сортировать по ID">
+                                        ID{% if id_sort_icon %} <span class="sort-icon">{{ id_sort_icon }}</span>{% endif %}
+                                    </a>
+                                </th>
                                 <th>Заголовок</th>
                                 <th>Публикации</th>
                                 <th style="width:130px;">Создан</th>
@@ -258,6 +271,7 @@
                 {%- if search          %}{%- set _fqs = _fqs ~ "&q="        ~ search       -%}{% endif %}
                 {%- if filter_source %}{%- set _fqs = _fqs ~ "&source=" ~ filter_source -%}{% endif %}
                 {%- if filter_status %}{%- set _fqs = _fqs ~ "&status=" ~ filter_status -%}{% endif %}
+                {%- if sort != "id_desc" %}{%- set _fqs = _fqs ~ "&sort=" ~ sort        -%}{% endif %}
                 <div class="card-footer d-flex align-items-center gap-3 flex-wrap">
                     <p class="m-0 text-muted" style="font-size:.8rem;">
                         Постов: {{ total_posts }}
@@ -369,6 +383,16 @@
 {% block head_css %}
 {{ super() }}
 <style>
+    /* ── Сортируемый заголовок колонки ── */
+    .sort-th-link {
+        color: #94a3b8;
+        white-space: nowrap;
+        transition: color .12s;
+    }
+    .sort-th-link:hover { color: #475569; }
+    .sort-th-link--active { color: #334155; font-weight: 600; }
+    .sort-icon { font-size: .8rem; }
+
     .status-badge {
         display: inline-flex;
         align-items: center;
