@@ -14,6 +14,8 @@ from app.models.post import Post, PostChannel, PostStatus, ChannelStatus
 _LIST_URL        = "/admin/posts"
 _PER_PAGE_DEFAULT = 20
 _PER_PAGE_OPTIONS = (5, 10, 20, 50, 100)
+_SORT_OPTIONS     = ("id_asc", "id_desc", "date_asc", "date_desc")
+_SORT_DEFAULT     = "id_desc"
 
 _SOURCE_ICONS = {
     "telegram": "fa-brands fa-telegram",
@@ -77,6 +79,9 @@ class PostChannelListView(CustomView):
 
         filter_source   = request.query_params.get("source", "").strip()
         filter_status   = request.query_params.get("status", "").strip()
+        sort            = request.query_params.get("sort", _SORT_DEFAULT).strip()
+        if sort not in _SORT_OPTIONS:
+            sort = _SORT_DEFAULT
 
         with SessionLocal() as db:
             tg  = {s.id: s for s in db.query(TelegramSource).all()}
@@ -98,11 +103,19 @@ class PostChannelListView(CustomView):
                 .group_by(PostChannel.post_id)
                 .subquery()
             )
+            if sort == "id_asc":
+                order_clause = [Post.id.asc()]
+            elif sort == "id_desc":
+                order_clause = [Post.id.desc()]
+            elif sort == "date_asc":
+                order_clause = [latest_pub.c.latest_published_at.asc().nullslast(), Post.created_at.asc()]
+            else:  # date_desc (legacy default)
+                order_clause = [latest_pub.c.latest_published_at.desc().nullslast(), Post.created_at.desc()]
             q = (
                 db.query(Post)
                 .options(joinedload(Post.channels))
                 .outerjoin(latest_pub, Post.id == latest_pub.c.post_id)
-                .order_by(latest_pub.c.latest_published_at.desc().nullslast(), Post.created_at.desc())
+                .order_by(*order_clause)
             )
             if search:
                 q = q.filter(Post.title.ilike(f"%{search}%"))
@@ -146,6 +159,7 @@ class PostChannelListView(CustomView):
                 "source_options":   source_options,
                 "filter_source":    filter_source,
                 "filter_status":    filter_status,
+                "sort":             sort,
             },
         )
 
